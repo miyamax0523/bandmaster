@@ -9,16 +9,15 @@ import {
   type SongConfig,
   type TakeStyle,
 } from '../types/song';
-import type { BandState, SectionBandCells, SectionInstrumentCell } from '../types/track';
+import type { BandState, SectionBandCells } from '../types/track';
 import { normalizeSectionChords } from './chordTimeline';
 import {
   createSeedTriple,
   cloneSongConfig,
   GENERATION_ORDER,
   generateAllSections,
-  generateCellTakes,
+  generateSectionCells,
   getAverageVocalPitch,
-  getSelectedDrumNotes,
 } from './bandState';
 
 export const STORAGE_SCHEMA_VERSION = 1;
@@ -269,17 +268,18 @@ export function hydrateProject(stored: StoredBandProject): {
     const storedSec = storedCells[section.id];
     if (!storedSec) continue;
 
-    const restored = {} as SectionBandCells;
+    const seedCells = {} as SectionBandCells;
+    const instrumentsToRegen: InstrumentType[] = [];
 
-    // Step 1: Restore locked or outdated-version cells verbatim first
+    // Step 1: Restore locked or outdated-version cells verbatim, prepare shells for unlocked cells
     for (const inst of GENERATION_ORDER) {
       const sCell = storedSec[inst];
-      if (!sCell) continue;
       if (
+        sCell &&
         (sCell.locked || sCell.engineVersion !== CURRENT_ENGINE_VERSION) &&
         sCell.takes
       ) {
-        restored[inst] = {
+        seedCells[inst] = {
           engineVersion: sCell.engineVersion,
           seeds: { ...sCell.seeds },
           selectedTake: sCell.selectedTake,
@@ -290,77 +290,59 @@ export function hydrateProject(stored: StoredBandProject): {
             C: sCell.takes.C.map((n) => ({ ...n })),
           },
         };
+      } else {
+        const seeds = sCell?.seeds
+          ? { ...sCell.seeds }
+          : createSeedTriple(7100 + secIdx * 37 + inst.length);
+        seedCells[inst] = {
+          engineVersion: sCell?.engineVersion ?? CURRENT_ENGINE_VERSION,
+          seeds,
+          selectedTake: sCell?.selectedTake ?? 'A',
+          locked: false,
+          takes: { A: [], B: [], C: [] },
+        };
+        instrumentsToRegen.push(inst);
       }
     }
 
     // Step 2: Deterministically regenerate unlocked current-version or newly added part cells
-    for (const inst of GENERATION_ORDER) {
-      if (restored[inst]) continue;
-      const sCell = storedSec[inst];
-      const seeds = sCell?.seeds
-        ? { ...sCell.seeds }
-        : createSeedTriple(7100 + secIdx * 37 + inst.length);
-      const drumNotes =
-        inst === 'bass' && section.enabledParts?.drums !== false
-          ? getSelectedDrumNotes(restored)
-          : [];
-      const prevVocalAvgPitch =
-        inst === 'vocal' && secIdx > 0
-          ? getAverageVocalPitch(cellsBySection[song.sections[secIdx - 1].id])
-          : undefined;
-      const takes = generateCellTakes(
-        song,
-        section,
-        secIdx,
-        inst,
-        seeds,
-        drumNotes,
-        prevVocalAvgPitch
-      );
-      const cell: SectionInstrumentCell = {
-        engineVersion: sCell?.engineVersion ?? CURRENT_ENGINE_VERSION,
-        seeds,
-        selectedTake: sCell?.selectedTake ?? 'A',
-        locked: false,
-        takes,
-      };
-      restored[inst] = cell;
-    }
-
-    cellsBySection[section.id] = restored;
+    // via generateSectionCells so Stage 3 context (vocalMinMidiByBar, chordEvents) and CCs are preserved
+    const prevVocalAvgPitch =
+      secIdx > 0
+        ? getAverageVocalPitch(cellsBySection[song.sections[secIdx - 1].id])
+        : undefined;
+    cellsBySection[section.id] =
+      instrumentsToRegen.length > 0
+        ? generateSectionCells(
+            song,
+            section,
+            secIdx,
+            seedCells,
+            7100 + secIdx * 37,
+            {
+              newSeeds: false,
+              instruments: instrumentsToRegen,
+              prevVocalAvgPitch,
+            }
+          )
+        : seedCells;
   }
 
   for (let secIdx = 0; secIdx < song.sections.length; secIdx++) {
     const section = song.sections[secIdx];
     if (cellsBySection[section.id]) continue;
-    const emptyRestored = {} as SectionBandCells;
-    for (const inst of GENERATION_ORDER) {
-      const seeds = createSeedTriple(7100 + secIdx * 37 + inst.length);
-      const drumNotes =
-        inst === 'bass' && section.enabledParts?.drums !== false
-          ? getSelectedDrumNotes(emptyRestored)
-          : [];
-      const prevVocalAvgPitch =
-        inst === 'vocal' && secIdx > 0
-          ? getAverageVocalPitch(cellsBySection[song.sections[secIdx - 1].id])
-          : undefined;
-      emptyRestored[inst] = {
-        engineVersion: CURRENT_ENGINE_VERSION,
-        seeds,
-        selectedTake: 'A',
-        locked: false,
-        takes: generateCellTakes(
-          song,
-          section,
-          secIdx,
-          inst,
-          seeds,
-          drumNotes,
-          prevVocalAvgPitch
-        ),
-      };
-    }
-    cellsBySection[section.id] = emptyRestored;
+    const prevVocalAvgPitch =
+      secIdx > 0
+        ? getAverageVocalPitch(cellsBySection[song.sections[secIdx - 1].id])
+        : undefined;
+    cellsBySection[section.id] = generateSectionCells(
+      song,
+      section,
+      secIdx,
+      undefined,
+      7100 + secIdx * 37,
+      { newSeeds: true, prevVocalAvgPitch }
+    );
   }
 
   return {

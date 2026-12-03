@@ -219,6 +219,15 @@ export function cloneBandState(state: BandState): BandState {
           B: c.takes.B.map((n) => ({ ...n })),
           C: c.takes.C.map((n) => ({ ...n })),
         },
+        ...(c.controlChangesByTake
+          ? {
+              controlChangesByTake: {
+                A: c.controlChangesByTake.A.map((cc) => ({ ...cc })),
+                B: c.controlChangesByTake.B.map((cc) => ({ ...cc })),
+                C: c.controlChangesByTake.C.map((cc) => ({ ...cc })),
+              },
+            }
+          : {}),
         selectedTake: c.selectedTake,
         locked: c.locked,
       };
@@ -732,7 +741,7 @@ export function selectInstrumentTake(
       section,
       secIdx,
       nextState.cellsBySection[sectionId],
-      Date.now(),
+      6910 + secIdx * 37,
       { newSeeds: false, instruments: ['bass'] }
     );
   }

@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { resolveVocalVoiceProfile } from '../src/engines/musicCore';
+import { validateVoisonaVocalNotes } from '../src/engines/vocalEngine';
 import { createDefaultSongConfig, generateAllSections } from '../src/lib/bandState';
 import { createUniformChordTimeline } from '../src/lib/chordTimeline';
 import { parseMidiFile } from '../src/lib/midiParser';
@@ -323,5 +325,84 @@ describe('multiTrackMidiExport', () => {
       expect(n.startTick % 60).toBe(0);
       expect(n.durationTicks % 60).toBe(0);
     }
+  });
+
+  it('exports independent VoiSona-compliant Vocal Harmony track with voice-range clamping and independent includedParts filter', () => {
+    const song = createDefaultSongConfig('royal_jpop');
+    song.split808KickTrack = false;
+    song.exportOnlyActiveTracks = false;
+    song.vocalVoiceProfileId = 'chisa_jp'; // 55..74 (G3..D5)
+    song.sections = [
+      {
+        id: 'sec-harmony',
+        type: 'Chorus',
+        name: 'Chorus',
+        bars: 4,
+        energy: 'High',
+        kickMode: 'acoustic',
+        vocalHarmony: 'upper_3rd',
+        vocalStyle: 'straight',
+        vocalEnding: 'ascend',
+        chords: createUniformChordTimeline(['C', 'G', 'Am', 'F'], 4),
+      },
+    ];
+    const state = generateAllSections(song, undefined, 4242, true);
+    const voiceProfile = resolveVocalVoiceProfile(song);
+
+    // 1. VoiSona Clean SMF: Vocal + Vocal Harmony as separate monophonic 60-tick tracks clamped to voice range
+    const voisonaBoth = exportMultiTrackMidi(song, state, {
+      exportTarget: 'voisona_clean_smf',
+      includedParts: { vocal: true, vocalHarmony: true },
+    });
+    expect(voisonaBoth.trackNames).toEqual(['Conductor', 'Vocal', 'Vocal Harmony']);
+    const parsedBoth = parseMidiFile(voisonaBoth.bytes);
+    const leadTrack = parsedBoth.tracks.find((t) => t.name === 'Vocal')!;
+    const harmTrack = parsedBoth.tracks.find((t) => t.name === 'Vocal Harmony')!;
+
+    expect(leadTrack.notes.length).toBeGreaterThan(0);
+    expect(harmTrack.notes.length).toBeGreaterThan(0);
+    expect(harmTrack.pitchBends).toEqual([]);
+    expect(harmTrack.controlChanges).toEqual([]);
+    expect(harmTrack.keySignatures.length).toBe(1);
+    expect(validateVoisonaVocalNotes(leadTrack.notes).valid).toBe(true);
+    expect(validateVoisonaVocalNotes(harmTrack.notes).valid).toBe(true);
+    for (const hn of harmTrack.notes) {
+      expect(hn.pitch).toBeGreaterThanOrEqual(voiceProfile.minMidi);
+      expect(hn.pitch).toBeLessThanOrEqual(voiceProfile.maxMidi);
+    }
+
+    // 2. DAW / Cubase Expressive SMF also separates Vocal and Vocal Harmony cleanly & monophonically
+    const dawBoth = exportMultiTrackMidi(song, state, {
+      exportTarget: 'cubase_smf_expressive',
+      includedParts: { vocal: true, vocalHarmony: true },
+    });
+    expect(dawBoth.trackNames).toEqual(['Conductor', 'Vocal', 'Vocal Harmony']);
+    const parsedDaw = parseMidiFile(dawBoth.bytes);
+    const dawHarm = parsedDaw.tracks.find((t) => t.name === 'Vocal Harmony')!;
+    for (let i = 0; i < dawHarm.notes.length; i++) {
+      expect(dawHarm.notes[i].pitch).toBeGreaterThanOrEqual(voiceProfile.minMidi);
+      expect(dawHarm.notes[i].pitch).toBeLessThanOrEqual(voiceProfile.maxMidi);
+      if (i + 1 < dawHarm.notes.length) {
+        expect(dawHarm.notes[i].startTick + dawHarm.notes[i].durationTicks).toBeLessThanOrEqual(
+          dawHarm.notes[i + 1].startTick
+        );
+      }
+    }
+
+    // 3. Independent checkbox control: Vocal only vs Harmony only
+    const vocalOnly = exportMultiTrackMidi(song, state, {
+      exportTarget: 'voisona_clean_smf',
+      includedParts: { vocal: true, vocalHarmony: false },
+    });
+    expect(vocalOnly.trackNames).toEqual(['Conductor', 'Vocal']);
+
+    expect(
+      canExportMidi(song, state, { includedParts: { vocalHarmony: true } })
+    ).toBe(true);
+    const harmOnly = exportMultiTrackMidi(song, state, {
+      exportTarget: 'voisona_clean_smf',
+      includedParts: { vocal: false, vocalHarmony: true },
+    });
+    expect(harmOnly.trackNames).toEqual(['Conductor', 'Vocal Harmony']);
   });
 });

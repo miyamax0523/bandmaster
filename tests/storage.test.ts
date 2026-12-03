@@ -89,6 +89,7 @@ describe('storage', () => {
     expect(loaded!.bandState.cellsBySection.s1.bass.takes).toEqual(
       state.cellsBySection.s1.bass.takes
     );
+    expect(loaded!.bandState.cellsBySection.s1.pad.takes.A.length).toBeGreaterThan(0);
     expect(loaded!.song.sections[0].unisonRiff?.cleanedBassNotes.length).toBe(1);
     expect(loaded!.song.sections[0].hatDensity).toBe(3);
     expect(loaded!.song.sections[0].kickDensity).toBe(3);
@@ -249,6 +250,7 @@ describe('storage', () => {
       'Em7'
     );
     song.sections[2].bars = 4;
+    song.sections[2].padSkeleton = 'BUILDUP_SWELL';
     song.sections[2].chords = createUniformChordTimeline(['F#m7-5', 'Fm6', 'C/G'], 4);
     song.sections[3].chords = []; // explicitly cleared diatonic fallback
 
@@ -301,6 +303,21 @@ describe('storage', () => {
     expect(restored!.bandState.cellsBySection[song.sections[0].id].keyboard.locked).toBe(true);
     expect(restored!.bandState.cellsBySection[song.sections[0].id].keyboard.takes.A).toEqual(
       lockedNotesBeforeRestart
+    );
+    // Unlocked sections restore Stage 3 Keyboard/Pad with identical vocalMinMidiByBar clamping & CCs
+    const sec1Id = song.sections[1].id;
+    const sec2Id = song.sections[2].id;
+    expect(restored!.bandState.cellsBySection[sec1Id].keyboard.takes).toEqual(
+      state.cellsBySection[sec1Id].keyboard.takes
+    );
+    expect(restored!.bandState.cellsBySection[sec1Id].pad.takes).toEqual(
+      state.cellsBySection[sec1Id].pad.takes
+    );
+    expect(
+      restored!.bandState.cellsBySection[sec2Id].pad.controlChangesByTake?.A.length
+    ).toBeGreaterThan(0);
+    expect(restored!.bandState.cellsBySection[sec2Id].pad.controlChangesByTake).toEqual(
+      state.cellsBySection[sec2Id].pad.controlChangesByTake
     );
 
     // Verify legacy chordProgression string field, legacy string[] chords, and legacy undefined drumAnticipationMode migration

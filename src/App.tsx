@@ -47,10 +47,7 @@ export function App() {
     toggleSectionRiff808Octave,
     toggleSectionPart,
     changeSectionVocalMelody,
-    changeSectionVocalDensity,
     changeSectionVocalHarmony,
-    changeSectionVocalDialecticalScheme,
-    changeSectionVocalChapterForm,
     changeSectionKeyboardDensity,
     changeSectionPartPreset,
     changeSectionChordTimeline,
@@ -283,10 +280,7 @@ export function App() {
               onClearSectionDrumLoop={(id) => changeSectionDrumLoop(id, undefined)}
               onChangeSectionDrumDensity={changeSectionDrumDensity}
               onChangeSectionKeyboardDensity={changeSectionKeyboardDensity}
-              onChangeSectionVocalDensity={changeSectionVocalDensity}
               onChangeSectionVocalHarmony={changeSectionVocalHarmony}
-              onChangeSectionVocalDialecticalScheme={changeSectionVocalDialecticalScheme}
-              onChangeSectionVocalChapterForm={changeSectionVocalChapterForm}
               copiedPhrase={copiedPhrase}
               onCopyPartPhrase={(phrase) => setCopiedPhrase(phrase)}
               onPastePartPhrase={pastePartPhrase}

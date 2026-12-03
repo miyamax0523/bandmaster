@@ -140,7 +140,8 @@ export function resolveSectionVocalAnacrusis(
   const canAdopt =
     sectionIndex >= 1 &&
     sectionStartTick >= leadTicks &&
-    (prevVocalLastEndTick === null || sectionStartTick - prevVocalLastEndTick >= 480);
+    (prevVocalLastEndTick === null ||
+      sectionStartTick - prevVocalLastEndTick >= Math.max(480, leadTicks + 240));
 
   const nextStart = notes.length > 1 ? notes[1].startTick : sectionEnd;
 

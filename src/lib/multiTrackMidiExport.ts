@@ -8,7 +8,10 @@ import {
   type SongConfig,
 } from '../types/song';
 import type { BandState, ResolvedNote } from '../types/track';
-import { sanitizeTrackNotes } from '../engines/musicCore';
+import {
+  resolveVocalVoiceProfile,
+  sanitizeTrackNotes,
+} from '../engines/musicCore';
 import {
   adaptNotesForExportTarget,
   toGeneratedVocalNotes,
@@ -52,31 +55,35 @@ export interface MidiExportTrackSpec {
   }>;
 }
 
+export type ExportPartId = PartId | 'vocalHarmony';
+
 export type IncludedExportParts =
-  | ReadonlySet<PartId>
-  | Partial<Record<PartId, boolean>>;
+  | ReadonlySet<ExportPartId>
+  | Partial<Record<ExportPartId, boolean>>;
 
 export interface MultiTrackMidiExportOptions {
   exportTarget?: ExportTarget;
   includedParts?: IncludedExportParts;
 }
 
-const ALL_EXPORT_PARTS: readonly PartId[] = [
+const ALL_EXPORT_PARTS: readonly ExportPartId[] = [
   'drums',
   'bass',
   'vocal',
+  'vocalHarmony',
   'keyboard',
   'pad',
 ];
 
 export function resolveIncludedExportParts(
   includedParts?: IncludedExportParts
-): Record<PartId, boolean> {
+): Record<ExportPartId, boolean> {
   if (!includedParts) {
     return {
       drums: true,
       bass: true,
       vocal: true,
+      vocalHarmony: true,
       keyboard: true,
       pad: true,
     };
@@ -86,15 +93,17 @@ export function resolveIncludedExportParts(
       drums: includedParts.has('drums'),
       bass: includedParts.has('bass'),
       vocal: includedParts.has('vocal'),
+      vocalHarmony: includedParts.has('vocalHarmony'),
       keyboard: includedParts.has('keyboard'),
       pad: includedParts.has('pad'),
     };
   }
-  const map = includedParts as Partial<Record<PartId, boolean>>;
+  const map = includedParts as Partial<Record<ExportPartId, boolean>>;
   return {
     drums: map.drums ?? false,
     bass: map.bass ?? false,
     vocal: map.vocal ?? false,
+    vocalHarmony: map.vocalHarmony ?? Boolean(map.vocal),
     keyboard: map.keyboard ?? false,
     pad: map.pad ?? false,
   };
@@ -105,6 +114,45 @@ export function hasAnyIncludedExportPart(
 ): boolean {
   const resolved = resolveIncludedExportParts(includedParts);
   return ALL_EXPORT_PARTS.some((p) => resolved[p]);
+}
+
+function clampHarmonyPitchToVoiceRange(
+  pitch: number,
+  minMidi: number,
+  maxMidi: number
+): number {
+  let shifted = Math.round(pitch);
+  while (shifted < minMidi) shifted += 12;
+  while (shifted > maxMidi) shifted -= 12;
+  return Math.max(minMidi, Math.min(maxMidi, shifted));
+}
+
+function enforceMonophonicHarmonyNotes<
+  T extends { pitch: number; velocity: number; startTick: number; durationTicks: number },
+>(notes: readonly T[]): T[] {
+  const sorted = [...notes]
+    .map((n) => ({
+      ...n,
+      startTick: Math.max(0, Math.round(n.startTick)),
+      durationTicks: Math.max(1, Math.round(n.durationTicks)),
+    }))
+    .sort((a, b) => a.startTick - b.startTick || a.pitch - b.pitch);
+
+  const deduped: T[] = [];
+  for (const n of sorted) {
+    if (
+      deduped.length > 0 &&
+      deduped[deduped.length - 1].startTick === n.startTick
+    ) {
+      continue;
+    }
+    deduped.push(n);
+  }
+  for (let i = 0; i + 1 < deduped.length; i++) {
+    const maxDur = Math.max(1, deduped[i + 1].startTick - deduped[i].startTick);
+    deduped[i].durationTicks = Math.min(deduped[i].durationTicks, maxDur);
+  }
+  return deduped;
 }
 
 const VOISONA_GRID_TICKS = 60;
@@ -350,7 +398,8 @@ export function canExportMidi(
   if (included.bass) count += tracks.bass.length;
   if (included.keyboard) count += tracks.keyboard.length;
   if (included.pad) count += tracks.pad.length;
-  if (included.vocal) count += tracks.vocal.length + tracks.vocalHarmony.length;
+  if (included.vocal) count += tracks.vocal.length;
+  if (included.vocalHarmony) count += tracks.vocalHarmony.length;
   return count > 0;
 }
 
@@ -540,35 +589,53 @@ export function exportMultiTrackMidi(
         durationTicks: n.gateDuration,
       })),
     });
+  }
 
-    if (tracks.vocalHarmony.length > 0) {
-      // When exporting for VoiSona clean score, align Vocal Harmony durations cleanly as well
-      const adaptedHarmony =
-        exportTarget === 'voisona_clean_smf'
-          ? adaptNotesForExportTarget(
-              toGeneratedVocalNotes(tracks.vocalHarmony),
+  if (included.vocalHarmony && tracks.vocalHarmony.length > 0) {
+    const voiceProfile = resolveVocalVoiceProfile(song);
+    const clampedHarmony = enforceMonophonicHarmonyNotes(
+      tracks.vocalHarmony.map((n) => ({
+        ...n,
+        pitch: clampHarmonyPitchToVoiceRange(
+          n.pitch,
+          voiceProfile.minMidi,
+          voiceProfile.maxMidi
+        ),
+      }))
+    );
+
+    // Apply VoiSona 60-tick clean monophonic alignment when exporting for VoiSona SMF
+    const adaptedHarmony =
+      exportTarget === 'voisona_clean_smf'
+        ? enforceMonophonicHarmonyNotes(
+            adaptNotesForExportTarget(
+              toGeneratedVocalNotes(clampedHarmony),
               'voisona_clean_smf'
             ).notes.map((n) => ({
-              pitch: n.midiPitch,
+              pitch: clampHarmonyPitchToVoiceRange(
+                n.midiPitch,
+                voiceProfile.minMidi,
+                voiceProfile.maxMidi
+              ),
               velocity: n.velocity,
               startTick: n.startTick,
               durationTicks: n.gateDuration,
             }))
-          : tracks.vocalHarmony.map((n) => ({
-              pitch: n.pitch,
-              velocity: n.velocity,
-              startTick: n.startTick,
-              durationTicks: n.durationTicks,
-            }));
+          )
+        : clampedHarmony.map((n) => ({
+            pitch: n.pitch,
+            velocity: n.velocity,
+            startTick: n.startTick,
+            durationTicks: n.durationTicks,
+          }));
 
-      specs.push({
-        name: 'Vocal Harmony',
-        channel: TRACK_CHANNELS.vocalHarmony,
-        program: 53, // Voice Oohs
-        keySignature: exportTarget === 'voisona_clean_smf' ? songKeySig : undefined,
-        notes: adaptedHarmony,
-      });
-    }
+    specs.push({
+      name: 'Vocal Harmony',
+      channel: TRACK_CHANNELS.vocalHarmony,
+      program: 53, // Voice Oohs
+      keySignature: exportTarget === 'voisona_clean_smf' ? songKeySig : undefined,
+      notes: adaptedHarmony,
+    });
   }
 
   const totalNotes = specs.reduce((sum, s) => sum + s.notes.length, 0);

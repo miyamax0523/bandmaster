@@ -13,6 +13,8 @@ export {
   buildVocalSmfTrack,
   canExportMidi,
   exportMultiTrackMidi,
+  type ExportPartId,
+  type IncludedExportParts,
   type MidiExportTrackSpec,
   type MultiTrackMidiExportOptions,
   type MultiTrackMidiExportResult,

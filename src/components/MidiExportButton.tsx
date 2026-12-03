@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
-import type { ExportTarget, PartId, SongConfig } from '../types/song';
+import type { ExportTarget, SongConfig } from '../types/song';
 import type { BandState } from '../types/track';
 import {
   canExportMidi,
   exportMultiTrackMidi,
+  type ExportPartId,
 } from '../lib/midiExport';
 
 interface MidiExportButtonProps {
@@ -25,18 +26,20 @@ const EXPORT_TARGET_OPTIONS: ReadonlyArray<{
   },
 ];
 
-const PART_CHECKBOX_ITEMS: ReadonlyArray<{ id: PartId; label: string }> = [
+const PART_CHECKBOX_ITEMS: ReadonlyArray<{ id: ExportPartId; label: string }> = [
   { id: 'drums', label: 'Drums' },
   { id: 'bass', label: 'Bass' },
   { id: 'vocal', label: 'Vocal' },
+  { id: 'vocalHarmony', label: 'Harmony' },
   { id: 'keyboard', label: 'Keys' },
   { id: 'pad', label: 'PAD' },
 ];
 
-const DEFAULT_INCLUDED_PARTS: Record<PartId, boolean> = {
+const DEFAULT_INCLUDED_PARTS: Record<ExportPartId, boolean> = {
   drums: true,
   bass: true,
   vocal: true,
+  vocalHarmony: true,
   keyboard: true,
   pad: true,
 };
@@ -45,7 +48,7 @@ export function MidiExportButton({ song, bandState }: MidiExportButtonProps) {
   const [exportTarget, setExportTarget] = useState<ExportTarget>(
     'cubase_smf_expressive'
   );
-  const [includedParts, setIncludedParts] = useState<Record<PartId, boolean>>(
+  const [includedParts, setIncludedParts] = useState<Record<ExportPartId, boolean>>(
     DEFAULT_INCLUDED_PARTS
   );
 
@@ -86,7 +89,7 @@ export function MidiExportButton({ song, bandState }: MidiExportButtonProps) {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  const togglePart = (id: PartId) => {
+  const togglePart = (id: ExportPartId) => {
     setIncludedParts((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
@@ -96,6 +99,7 @@ export function MidiExportButton({ song, bandState }: MidiExportButtonProps) {
         drums: true,
         bass: true,
         vocal: true,
+        vocalHarmony: true,
         keyboard: true,
         pad: true,
       });
@@ -104,6 +108,7 @@ export function MidiExportButton({ song, bandState }: MidiExportButtonProps) {
         drums: false,
         bass: false,
         vocal: true,
+        vocalHarmony: true,
         keyboard: false,
         pad: false,
       });
@@ -112,6 +117,7 @@ export function MidiExportButton({ song, bandState }: MidiExportButtonProps) {
         drums: true,
         bass: true,
         vocal: false,
+        vocalHarmony: false,
         keyboard: false,
         pad: false,
       });
@@ -120,6 +126,7 @@ export function MidiExportButton({ song, bandState }: MidiExportButtonProps) {
         drums: true,
         bass: true,
         vocal: false,
+        vocalHarmony: false,
         keyboard: true,
         pad: true,
       });

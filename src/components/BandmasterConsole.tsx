@@ -17,14 +17,12 @@ import {
   type BassLockMode,
   type BassSkeletonId,
   type BeatPatternId,
-  type ChapterInternalForm,
   type ChordLockMode,
   type ChordSlot,
   type CopiedPartPhrase,
   type DensityLevel,
   type DrumAnticipationMode,
   type DrumLoopData,
-  type EightBarScheme,
   type InstrumentType,
   type KeyboardDensityLevel,
   type KeyboardSkeletonId,
@@ -63,21 +61,9 @@ interface BandmasterConsoleProps {
     sectionId: string,
     keyboardDensity: KeyboardDensityLevel
   ) => void;
-  onChangeSectionVocalDensity?: (
-    sectionId: string,
-    vocalDensity: number
-  ) => void;
   onChangeSectionVocalHarmony?: (
     sectionId: string,
     mode: VocalHarmonyMode
-  ) => void;
-  onChangeSectionVocalDialecticalScheme?: (
-    sectionId: string,
-    scheme: EightBarScheme | 'auto'
-  ) => void;
-  onChangeSectionVocalChapterForm?: (
-    sectionId: string,
-    form: ChapterInternalForm | 'auto'
   ) => void;
   onChangeSectionVocalConfig?: (
     sectionId: string,
@@ -367,6 +353,15 @@ const VOCAL_ENDING_OPTIONS: Array<{ value: VocalEndingMode; label: string }> = [
   { value: 'dominant', label: 'ドミナント留保' },
 ];
 
+const VOCAL_HARMONY_OPTIONS: Array<{ value: VocalHarmonyMode; label: string }> = [
+  { value: 'off', label: 'OFF' },
+  { value: 'upper_3rd', label: '上3度' },
+  { value: 'lower_3rd', label: '下3度' },
+  { value: 'upper_5th', label: '上5度' },
+  { value: 'octave_up', label: 'オクターブ上' },
+  { value: 'octave_down', label: 'オクターブ下' },
+];
+
 export function BandmasterConsole({
   song,
   bandState,
@@ -381,6 +376,7 @@ export function BandmasterConsole({
   onClearSectionDrumLoop,
   onChangeSectionDrumDensity,
   onChangeSectionKeyboardDensity,
+  onChangeSectionVocalHarmony,
   onChangeSectionVocalConfig,
   copiedPhrase,
   onCopyPartPhrase,
@@ -1590,6 +1586,27 @@ export function BandmasterConsole({
                       }
                     >
                       {VOCAL_ENDING_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="density-row">
+                    <span className="density-label">ハモリ</span>
+                    <select
+                      className="console-preset-select"
+                      aria-label="Vocal ハモリ"
+                      value={section.vocalHarmony ?? 'off'}
+                      disabled={cell.locked || !effectivelyEnabled}
+                      onChange={(e) =>
+                        onChangeSectionVocalHarmony?.(
+                          section.id,
+                          e.target.value as VocalHarmonyMode
+                        )
+                      }
+                    >
+                      {VOCAL_HARMONY_OPTIONS.map((opt) => (
                         <option key={opt.value} value={opt.value}>
                           {opt.label}
                         </option>
