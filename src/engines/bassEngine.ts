@@ -455,9 +455,12 @@ export function generateBassSkeletonTrack(input: EngineInput): BassTrackResult {
       offsets = [0, 240, 360, 480, 720, 960, 1200, 1320, 1440, 1680];
     }
 
-    // Apply subdivision mapping (skip for already-triplet or exact drum-kick lock)
+    // Apply subdivision mapping (skip for straight 8th root, triplet shuffle, exact kick lock, or PPPH)
     const mappedOffsets =
-      skeleton === 'KICK_LOCK' || skeleton === 'TRIPLET_SHUFFLE' || plan.cue === 'PPPH'
+      skeleton === 'KICK_LOCK' ||
+      skeleton === 'TRIPLET_SHUFFLE' ||
+      skeleton === 'EIGHTH_ROOT' ||
+      plan.cue === 'PPPH'
         ? offsets
         : Array.from(
             new Set(
@@ -550,7 +553,7 @@ export function generateBassSkeletonTrack(input: EngineInput): BassTrackResult {
         style: turnStyle,
         velocity: baseVel,
         channel: ch,
-        subdivision: plan.subdivision,
+        subdivision: skeleton === 'EIGHTH_ROOT' ? 'STRAIGHT' : plan.subdivision,
       });
       rawNotes.push(...turnNotes);
     }
@@ -1007,14 +1010,22 @@ function generateLegacyBassNotes(input: EngineInput): MidiNote[] {
         });
       };
 
+      const isStraightEighthMode =
+        song.members.bass.bassStyle === 'Driving 8th' ||
+        section.bassSkeleton === 'EIGHTH_ROOT';
+
       // 1. Bar head is always locked (1.00)
       addAutoSlot(0, 220, 'root', 'normal');
 
       // 2. Lock kicks according to dna.kickLockRate (100% on beat 3 = 960 & chord changes)
+      // In straight 8th-note root mode, keep kicks strictly on the 8th-note grid (240t) so 16th/triplet kicks do not cause shuffle/gallop
       for (let local = SIXTEENTH_TICKS; local < BAR_TICKS; local += SIXTEENTH_TICKS) {
         const abs = barStart + local;
         if (changeTickSet.has(abs)) {
           addAutoSlot(local, 220, 'chord_change', 'normal');
+          continue;
+        }
+        if (isStraightEighthMode && local % EIGHTH_TICKS !== 0) {
           continue;
         }
         if (kickSet.has(abs)) {
@@ -1030,16 +1041,18 @@ function generateLegacyBassNotes(input: EngineInput): MidiNote[] {
         addAutoSlot(960, 220, 'root', 'normal');
       }
 
-      // 3. Driving 8th or DNA offbeat call-and-response & ghost notes
-      if (song.members.bass.bassStyle === 'Driving 8th') {
+      // 3. Driving 8th / EIGHTH_ROOT or DNA offbeat call-and-response & ghost notes
+      if (isStraightEighthMode) {
         for (let off = EIGHTH_TICKS; off < BAR_TICKS; off += EIGHTH_TICKS) {
           if (!barSteps.has(off)) {
             const role: BassRole =
               off === 1680
                 ? 'passing'
-                : grooveRng.chance(dna.pitchWeights.octave)
-                  ? 'octave_jump'
-                  : 'root';
+                : section.bassSkeleton === 'EIGHTH_ROOT'
+                  ? 'root'
+                  : grooveRng.chance(dna.pitchWeights.octave)
+                    ? 'octave_jump'
+                    : 'root';
             addAutoSlot(off, 210, role, 'normal');
           }
         }

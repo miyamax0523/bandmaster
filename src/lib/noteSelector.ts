@@ -1,3 +1,4 @@
+import { resolveEnsembleSyncPlan } from '../engines/ensembleSync';
 import { generateVocalHarmonyNotes } from '../engines/vocalEngine';
 import {
   TICKS_PER_BAR,
@@ -256,10 +257,63 @@ export function selectSongTracks(
           startTick: applySwingToTick(n.startTick, song.swing, song.swingTarget),
         }));
       }
-      bassNotes = bassNotes.map((n) => ({
-        ...n,
-        startTick: applySwingToTick(n.startTick, song.swing, song.swingTarget),
-      }));
+
+      const resolvedBassPreset =
+        section.patternPresets?.bass ??
+        section.partPresets?.bass ??
+        song.members.bass.patternPreset ??
+        'auto';
+      const explicitBassSkeleton = section.bassSkeleton;
+      const explicitDrumPattern = section.drumPatternId;
+      const usesSkeletonEngine =
+        section.kickMode !== '808' &&
+        !section.bassFillEnabled &&
+        ((explicitBassSkeleton && explicitBassSkeleton !== 'auto') ||
+          (explicitDrumPattern &&
+            explicitDrumPattern !== 'auto' &&
+            resolvedBassPreset === 'auto'));
+
+      let isStraightEighthRootBass = false;
+      if (explicitBassSkeleton === 'EIGHTH_ROOT') {
+        isStraightEighthRootBass = true;
+      } else if (usesSkeletonEngine) {
+        const syncPlan = resolveEnsembleSyncPlan({
+          drumPatternId: explicitDrumPattern,
+          masterGenreId: resolvedBassPreset,
+          sectionType: section.type,
+          bpm: song.bpm,
+          bassSkeleton: explicitBassSkeleton,
+          bassTake: section.bassTake,
+        });
+        isStraightEighthRootBass = syncPlan.bassSkeleton === 'EIGHTH_ROOT';
+      } else {
+        isStraightEighthRootBass =
+          resolvedBassPreset === 'root_steady' ||
+          resolvedBassPreset === 'pedal_point' ||
+          (resolvedBassPreset === 'auto' &&
+            (!explicitBassSkeleton || explicitBassSkeleton === 'auto') &&
+            song.members.bass.bassStyle === 'Driving 8th');
+      }
+
+      if (!isStraightEighthRootBass) {
+        bassNotes = bassNotes
+          .map((n) => ({
+            ...n,
+            startTick: applySwingToTick(n.startTick, song.swing, song.swingTarget),
+          }))
+          .sort((a, b) => a.startTick - b.startTick || a.pitch - b.pitch);
+        for (let i = 0; i + 1 < bassNotes.length; i++) {
+          const span = Math.max(
+            1,
+            bassNotes[i + 1].startTick - bassNotes[i].startTick
+          );
+          const safeMax = span > 5 ? span - 5 : span;
+          if (bassNotes[i].durationTicks > safeMax) {
+            bassNotes[i].durationTicks = safeMax;
+          }
+        }
+      }
+
       keyboardNotes = keyboardNotes.map((n) => ({
         ...n,
         startTick: applySwingToTick(n.startTick, song.swing, song.swingTarget),

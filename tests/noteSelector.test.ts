@@ -217,4 +217,55 @@ describe('noteSelector', () => {
     expect(findSectionSpanAtTick(spans, 6 * TICKS_PER_BAR)?.sectionId).toBe('chorus');
     expect(findSectionSpanAtTick(spans, 99 * TICKS_PER_BAR)?.sectionId).toBe('chorus');
   });
+
+  it('does not apply song.swing shuffle to straight 8th-note root bass (EIGHTH_ROOT, root_steady, Driving 8th)', () => {
+    // Case A: chill_ballad / custom song with swing > 0 & explicit EIGHTH_ROOT
+    const song8 = createDefaultSongConfig('chill_ballad');
+    song8.swing = 25;
+    song8.swingTarget = '8th';
+    song8.sections = [
+      {
+        id: 'sec-8th',
+        type: 'Chorus',
+        name: 'サビ',
+        bars: 1,
+        energy: 'High',
+        kickMode: 'acoustic',
+        bassSkeleton: 'EIGHTH_ROOT',
+        chords: createUniformChordTimeline(['C'], 1),
+      },
+    ];
+    const state8 = generateAllSections(song8, undefined, 101, true);
+    const tracks8 = selectSongTracks(song8, state8);
+    expect(tracks8.bass.length).toBe(8);
+    expect(tracks8.bass.map((n) => n.startTick)).toEqual([
+      0, 240, 480, 720, 960, 1200, 1440, 1680,
+    ]);
+
+    // Case B: root_steady patternPreset with swing > 0 stays strictly straight 8th notes
+    const songSteady = createDefaultSongConfig('emo_jrock');
+    songSteady.swing = 30;
+    songSteady.swingTarget = '8th';
+    songSteady.sections = [
+      {
+        id: 'sec-steady',
+        type: 'Verse',
+        name: 'Aメロ',
+        bars: 1,
+        energy: 'Mid',
+        kickMode: 'acoustic',
+        patternPresets: {
+          ...songSteady.sections[0].patternPresets,
+          bass: 'root_steady',
+        },
+        chords: createUniformChordTimeline(['Em'], 1),
+      },
+    ];
+    const stateSteady = generateAllSections(songSteady, undefined, 202, true);
+    const tracksSteady = selectSongTracks(songSteady, stateSteady);
+    expect(tracksSteady.bass.length).toBe(8);
+    expect(tracksSteady.bass.map((n) => n.startTick)).toEqual([
+      0, 240, 480, 720, 960, 1200, 1440, 1680,
+    ]);
+  });
 });

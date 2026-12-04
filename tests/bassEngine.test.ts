@@ -3,6 +3,7 @@ import {
   BASS_MAX_PITCH,
   BASS_MIN_PITCH,
   generateBassNotes,
+  generateBassSkeletonTrack,
 } from '../src/engines/bassEngine';
 import {
   createUniformChordTimeline,
@@ -732,5 +733,48 @@ describe('bassEngine', () => {
     if (samePitchGaps.length > 0) {
       expect(samePitchGaps.every((g) => g >= 15 && g <= 30)).toBe(true);
     }
+  });
+
+  it('keeps explicit EIGHTH_ROOT and Driving 8th bass strictly on the straight 8th-note grid (never shuffled)', () => {
+    const song = createSong({ bassStyle: 'Driving 8th', patternPreset: 'auto' });
+    const sec = createSection({
+      bars: 2,
+      energy: 'High',
+      chords: createUniformChordTimeline(['Em', 'C'], 2),
+      bassSkeleton: 'EIGHTH_ROOT',
+    });
+
+    // 1. Explicit EIGHTH_ROOT stays strictly on 240t 8th grid even paired with SHUFFLE / HALF_TIME_SHUFFLE / BOUNCE drums
+    for (const drumPatternId of ['SHUFFLE', 'HALF_TIME_SHUFFLE', 'BOUNCE'] as const) {
+      const res = generateBassSkeletonTrack({
+        song,
+        section: { ...sec, drumPatternId },
+        sectionIndex: 0,
+        style: 'A',
+        seed: 77,
+        params: resolveInstrumentParams(song, sec, 'bass', 'A'),
+        drumPatternId,
+        bassSkeleton: 'EIGHTH_ROOT',
+        bassTake: 'A',
+      });
+      expect(res.notes.length).toBe(16);
+      expect(res.notes.map((n) => n.startTick % TICKS_PER_BAR)).toEqual([
+        0, 240, 480, 720, 960, 1200, 1440, 1680,
+        0, 240, 480, 720, 960, 1200, 1440, 1680,
+      ]);
+    }
+
+    // 2. Driving 8th legacy path ignores 16th/triplet offbeat kicks and locks strictly onto 240t grid
+    const drivingNotes = generateBassNotes({
+      song,
+      section: { ...sec, bassSkeleton: 'auto', bassFillEnabled: false },
+      sectionIndex: 0,
+      style: 'A',
+      seed: 88,
+      params: resolveInstrumentParams(song, sec, 'bass', 'A'),
+      kickTicks: [0, 360, 840, 960, 1320, 1920, 2240, 2880],
+    });
+    expect(drivingNotes.length).toBe(16);
+    expect(drivingNotes.every((n) => n.startTick % 240 === 0)).toBe(true);
   });
 });
